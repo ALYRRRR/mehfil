@@ -157,6 +157,7 @@ export default function DashboardOrders() {
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--glass-border)', textAlign: 'left' }}>
                     <th style={{ padding: '12px 16px', color: 'var(--text-primary)', fontWeight: '600' }}>Tracking ID</th>
+                    <th style={{ padding: '12px 16px', color: 'var(--text-primary)', fontWeight: '600' }}>Date & Time</th>
                     <th style={{ padding: '12px 16px', color: 'var(--text-primary)', fontWeight: '600' }}>Gmail</th>
                     <th style={{ padding: '12px 16px', color: 'var(--text-primary)', fontWeight: '600' }}>Items</th>
                     <th style={{ padding: '12px 16px', color: 'var(--text-primary)', fontWeight: '600' }}>Total Amount</th>
@@ -172,6 +173,9 @@ export default function DashboardOrders() {
                     return (
                       <tr key={order._id} style={{ borderBottom: '1px solid var(--glass-border)' }}>
                         <td style={{ padding: '16px', color: 'var(--text-primary)', fontWeight: '600' }}>{order.trackingId}</td>
+                        <td style={{ padding: '16px', fontSize: '13px' }}>
+                          {order.createdAt ? new Date(order.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : 'N/A'}
+                        </td>
                         <td style={{ padding: '16px' }}>{order.email}</td>
                         <td style={{ padding: '16px' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>

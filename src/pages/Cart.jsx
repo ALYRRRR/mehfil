@@ -107,6 +107,27 @@ export default function Cart() {
     setLocation(nextLocation);
     setManualAddress(nextLocation.address || '');
     localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(nextLocation));
+
+    try {
+      const address = nextLocation.address || '';
+      if (address) {
+        const savedBook = localStorage.getItem('ali_address_book');
+        let book = savedBook ? JSON.parse(savedBook) : [];
+        if (!Array.isArray(book)) book = [];
+        book = book.filter(item => {
+          if (typeof item === 'string') return item !== address;
+          return item.address !== address;
+        });
+        book.unshift({
+          id: Date.now().toString(),
+          address,
+          createdAt: new Date().toISOString()
+        });
+        localStorage.setItem('ali_address_book', JSON.stringify(book));
+      }
+    } catch (e) {
+      console.error('Error saving to address book:', e);
+    }
   };
 
   const handleUseCurrentLocation = () => {

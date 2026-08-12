@@ -8,13 +8,15 @@ import {
 const PAYMENT_METHODS = [
   { id: 'cod', label: 'Cash on Delivery', className: 'pay-cod' },
   { id: 'visa', label: 'VISA', className: 'pay-visa' },
-  { id: 'mastercard', label: 'mastercard', className: 'pay-mc' },
-  { id: 'easypaisa', label: 'easypaisa', className: 'pay-easy' },
+  { id: 'mastercard', label: 'Mastercard', className: 'pay-mc' },
+  { id: 'paypal', label: 'PayPal', className: 'pay-paypal' },
+  { id: 'amex', label: 'American Express', className: 'pay-amex' },
+  { id: 'easypaisa', label: 'EasyPaisa', className: 'pay-easy' },
   { id: 'jazzcash', label: 'JazzCash', className: 'pay-jazz' },
-  { id: 'nayapay', label: 'NayaPay', className: 'pay-naya' },
-  { id: 'sadapay', label: 'SadaPay', className: 'pay-sada' },
-  { id: 'unionpay', label: 'UnionPay', className: 'pay-union' },
   { id: 'hbl', label: 'HBL Bank', className: 'pay-hbl' },
+  { id: 'meezan', label: 'Meezan Bank', className: 'pay-meezan' },
+  { id: 'ubl', label: 'UBL', className: 'pay-ubl' },
+  { id: 'jsbank', label: 'JS Bank', className: 'pay-js' }
 ];
 
 export const HELP_TOOLS = [
