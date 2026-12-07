@@ -14,7 +14,8 @@ function mapApiUser(data) {
 }
 
 export function getStoredToken() {
-  return localStorage.getItem('ali_token');
+  // Primary admin token key — must match AdminAuthContext TOKEN_KEY
+  return localStorage.getItem('mehfil_admin_token') || localStorage.getItem('ali_token') || null;
 }
 
 export function getAuthHeaders(token) {

@@ -1,11 +1,14 @@
 import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import HomeSettings from '../models/HomeSettings.js';
+import ContactMessage from '../models/ContactMessage.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { requireDB } from '../middleware/db.js';
-import { resolveImageUrl } from '../cloudinary.js';
+import { resolveImageUrl, isCloudinaryConfigured } from '../cloudinary.js';
+import { isDBConnected } from '../db.js';
 
 const router = Router();
 
@@ -162,6 +165,211 @@ router.put('/orders/:id/payment-status', requireDB, requireAuth, requireAdmin, a
   } catch (err) {
     console.error('Payment status error:', err);
     res.status(500).json({ success: false, message: 'Failed to update payment status.' });
+  }
+});
+
+/* ═══════════════════════════════════════════════════════
+   PROFILE — GET current admin profile
+═══════════════════════════════════════════════════════ */
+router.get('/profile', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const user = await User.findById(req.user._id).select('-password');
+    if (!user) return res.status(404).json({ success: false, message: 'Admin not found.' });
+    res.json({
+      success: true,
+      data: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        avatar: user.image || '',
+        role: user.urole,
+      },
+    });
+  } catch (err) {
+    console.error('Get profile error:', err);
+    res.status(500).json({ success: false, message: 'Failed to fetch profile.' });
+  }
+});
+
+/* ═══════════════════════════════════════════════════════
+   PROFILE — PATCH update name / email / avatar
+═══════════════════════════════════════════════════════ */
+router.patch('/profile', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { name, email, avatar } = req.body;
+    const updates = {};
+    if (name?.trim())   updates.name  = name.trim();
+    if (email?.trim())  updates.email = email.trim().toLowerCase();
+    if (avatar)         updates.image = avatar;          // stored in `image` field on User model
+
+    const updated = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    ).select('-password');
+
+    if (!updated) return res.status(404).json({ success: false, message: 'Admin not found.' });
+
+    res.json({
+      success: true,
+      message: 'Profile updated successfully.',
+      data: {
+        id: updated._id,
+        name: updated.name,
+        email: updated.email,
+        avatar: updated.image || '',
+        role: updated.urole,
+      },
+    });
+  } catch (err) {
+    console.error('Update profile error:', err);
+    res.status(500).json({ success: false, message: 'Failed to update profile.' });
+  }
+});
+
+/* ═══════════════════════════════════════════════════════
+   PASSWORD — POST change password
+═══════════════════════════════════════════════════════ */
+router.post('/change-password', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ success: false, message: 'Both current and new password are required.' });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ success: false, message: 'New password must be at least 6 characters.' });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) return res.status(404).json({ success: false, message: 'Admin not found.' });
+
+    const match = await bcrypt.compare(currentPassword, user.password);
+    if (!match) return res.status(401).json({ success: false, message: 'Current password is incorrect.' });
+
+    user.password = await bcrypt.hash(newPassword, 12);
+    await user.save();
+
+    res.json({ success: true, message: 'Password changed successfully. Please sign in again.' });
+  } catch (err) {
+    console.error('Change password error:', err);
+    res.status(500).json({ success: false, message: 'Failed to change password.' });
+  }
+});
+
+/* ═══════════════════════════════════════════════════════
+   AVATAR UPLOAD — POST upload avatar to Cloudinary
+═══════════════════════════════════════════════════════ */
+router.post('/upload-avatar', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const { avatar } = req.body; // base64 data-url from frontend
+    if (!avatar) return res.status(400).json({ success: false, message: 'No image data provided.' });
+
+    if (isCloudinaryConfigured()) {
+      const url = await resolveImageUrl(avatar, 'mehfil/avatars');
+      return res.json({ success: true, data: { url } });
+    }
+    // Cloudinary not configured — return base64 as-is (stored in DB as long string)
+    res.json({ success: true, data: { url: avatar } });
+  } catch (err) {
+    console.error('Upload avatar error:', err);
+    res.status(500).json({ success: false, message: 'Failed to upload avatar.' });
+  }
+});
+
+/* ═══════════════════════════════════════════════════════
+   NOTIFICATIONS — GET live notifications from real data
+   Aggregates from: ContactMessage (inquiries) + Order (bookings)
+   plus static system notifications
+═══════════════════════════════════════════════════════ */
+router.get('/notifications', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const notifications = [];
+
+    // Inquiries from ContactMessage model
+    if (isDBConnected && isDBConnected()) {
+      try {
+        const inquiries = await ContactMessage.find().sort({ createdAt: -1 }).limit(10);
+        for (const inq of inquiries) {
+          notifications.push({
+            _id: `inq_${inq._id}`,
+            type: 'inquiry',
+            title: 'New Inquiry Received',
+            message: `${inq.name} submitted a ${inq.type || 'general'} inquiry.`,
+            read: false,
+            createdAt: inq.createdAt,
+          });
+        }
+      } catch {}
+
+      // Recent orders (bookings)
+      try {
+        const orders = await Order.find().sort({ createdAt: -1 }).limit(10);
+        for (const ord of orders) {
+          notifications.push({
+            _id: `ord_${ord._id}`,
+            type: 'booking',
+            title: 'New Booking / Order',
+            message: `Order #${ord._id.toString().slice(-6).toUpperCase()} — ₨ ${(ord.totalAmount || 0).toLocaleString()}`,
+            read: false,
+            createdAt: ord.createdAt,
+          });
+        }
+      } catch {}
+    }
+
+    // Sort by date descending
+    notifications.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    // If no real data, return empty (frontend will show demo data)
+    res.json({ success: true, data: notifications });
+  } catch (err) {
+    console.error('Notifications error:', err);
+    res.status(500).json({ success: false, message: 'Failed to fetch notifications.' });
+  }
+});
+
+/* ═══════════════════════════════════════════════════════
+   NOTIFICATIONS — PATCH mark single notification read
+═══════════════════════════════════════════════════════ */
+router.patch('/notifications/:id/read', requireAuth, requireAdmin, (_req, res) => {
+  res.json({ success: true });
+});
+
+/* ═══════════════════════════════════════════════════════
+   NOTIFICATIONS — PATCH mark all notifications read
+═══════════════════════════════════════════════════════ */
+router.patch('/notifications/read-all', requireAuth, requireAdmin, (_req, res) => {
+  res.json({ success: true });
+});
+
+/* ═══════════════════════════════════════════════════════
+   NOTIFICATIONS — DELETE single notification
+═══════════════════════════════════════════════════════ */
+router.delete('/notifications/:id', requireAuth, requireAdmin, (_req, res) => {
+  res.json({ success: true });
+});
+
+/* ═══════════════════════════════════════════════════════
+   BOOKINGS — GET (maps Orders as Mehfil bookings)
+═══════════════════════════════════════════════════════ */
+router.get('/bookings', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const orders = await Order.find().sort({ createdAt: -1 }).limit(100).populate('userId', 'name email');
+    const bookings = orders.map((o, i) => ({
+      _id: o._id,
+      bookingId: `MB-${1000 + i + 1}`,
+      clientName: o.userId?.name || o.shippingAddress?.name || 'Guest',
+      clientEmail: o.userId?.email || '',
+      eventType: o.eventType || 'other',
+      eventDate: o.eventDate || o.createdAt,
+      packageName: o.packageName || o.items?.[0]?.name || '—',
+      status: o.paymentStatus === 'Paid' ? 'confirmed' : o.status || 'pending',
+      totalAmount: o.totalAmount || 0,
+    }));
+    res.json({ success: true, data: bookings });
+  } catch (err) {
+    console.error('Bookings list error:', err);
+    res.status(500).json({ success: false, message: 'Failed to fetch bookings.' });
   }
 });
 
